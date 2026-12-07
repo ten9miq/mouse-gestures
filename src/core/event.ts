@@ -60,6 +60,7 @@ export class Event {
   private offscreenCtx: OffscreenCanvasRenderingContext2D | null = null
   private rafId: number | null = null
   private lastMatchTime: number = 0
+  private realtimeMatchPending = false
   private readonly canShowTooltip: () => boolean
 
   public setTooltipVisible?: React.Dispatch<React.SetStateAction<boolean>>
@@ -235,7 +236,7 @@ export class Event {
         this.draw()
       })
     }
-    this.matchRealtime()
+    this.matchRealtime(pointChanged)
   }
 
   public mouseUp(e: MouseEvent | DragEvent, forwards: boolean = true) {
@@ -460,15 +461,22 @@ export class Event {
     }
   }
 
-  private matchRealtime() {
-    if (this.setting || !this.canShowTooltip()) return
+  private matchRealtime(pointChanged: boolean) {
+    if (this.setting) return
+    const canShowTooltip = this.canShowTooltip()
+    // Keep one update pending while throttled or hidden.
+    this.realtimeMatchPending ||=
+      !canShowTooltip || this.group === Group.Gesture || pointChanged
+    if (!canShowTooltip || !this.realtimeMatchPending) return
+
     const now = performance.now()
     if (now - this.lastMatchTime < 50) return
     this.lastMatchTime = now
 
-    const trajectory = Trajectory.simplifyTrajectory(Trajectory.trajectory)
-
-    if (trajectory.length < 2) return
+    const points = Trajectory.trajectory
+    if (points.length < 2) return
+    const trajectory = Trajectory.simplifyTrajectory(points)
+    this.realtimeMatchPending = false
 
     sendToBackground({
       name: "matching",
