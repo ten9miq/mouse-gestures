@@ -26,6 +26,7 @@ interface Params {
   os: string
   setTooltipVisible?: React.Dispatch<React.SetStateAction<boolean>>
   setTooltipText?: React.Dispatch<React.SetStateAction<string>>
+  canShowTooltip?: () => boolean
   isIframe?: boolean
   config: SyncConfigInterface
   dragGestureConfigured?: DragGestureConfigured
@@ -59,6 +60,7 @@ export class Event {
   private offscreenCtx: OffscreenCanvasRenderingContext2D | null = null
   private rafId: number | null = null
   private lastMatchTime: number = 0
+  private readonly canShowTooltip: () => boolean
 
   public setTooltipVisible?: React.Dispatch<React.SetStateAction<boolean>>
   public setTooltipText?: React.Dispatch<React.SetStateAction<string>>
@@ -77,6 +79,7 @@ export class Event {
     os,
     setTooltipVisible,
     setTooltipText,
+    canShowTooltip,
     isIframe = false,
     config,
     dragGestureConfigured,
@@ -91,6 +94,7 @@ export class Event {
 
     this.setTooltipVisible = setTooltipVisible
     this.setTooltipText = setTooltipText
+    this.canShowTooltip = canShowTooltip ?? (() => this.config.showTooltip)
 
     this.isIframe = isIframe
     this.isMouseDownInCurrentIframe = isIframe
@@ -457,7 +461,7 @@ export class Event {
   }
 
   private matchRealtime() {
-    if (this.setting) return
+    if (this.setting || !this.canShowTooltip()) return
     const now = performance.now()
     if (now - this.lastMatchTime < 50) return
     this.lastMatchTime = now
@@ -473,9 +477,8 @@ export class Event {
         group: this.group
       }
     }).then((res) => {
-      this.setTooltipVisible(
-        this.config!.showTooltip && (res.message as boolean)
-      )
+      if (!this.canShowTooltip()) return
+      this.setTooltipVisible(Boolean(res.message))
       this.setTooltipText(res.message)
     })
   }

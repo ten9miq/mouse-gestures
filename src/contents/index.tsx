@@ -73,6 +73,7 @@ export default () => {
   const [tooltipVisible, setTooltipVisible] = useState(false)
   const [tooltipText, setTooltipText] = useState("")
   const [syncConfig] = useStorage(SyncConfig.key, SyncConfig.default)
+  const showTooltip = syncConfig.showTooltip ?? SyncConfig.default.showTooltip
   const [localConfig] = useStorage(localConfigStorageKey, LocalConfig.default)
   const syncConfigRef = useRef(syncConfig)
   const dragGestureConfiguredRef = useRef(getDragGestureConfigured(localConfig))
@@ -81,6 +82,13 @@ export default () => {
   useEffect(() => {
     syncConfigRef.current = syncConfig
   }, [syncConfig])
+
+  useEffect(() => {
+    if (!showTooltip) {
+      setTooltipVisible(false)
+      setTooltipText("")
+    }
+  }, [showTooltip])
 
   useEffect(() => {
     dragGestureConfiguredRef.current = getDragGestureConfigured(localConfig)
@@ -138,6 +146,9 @@ export default () => {
       os,
       setTooltipVisible,
       setTooltipText,
+      canShowTooltip: () =>
+        eventRef.current === event &&
+        (syncConfigRef.current.showTooltip ?? SyncConfig.default.showTooltip),
       isIframe,
       config: syncConfigRef.current,
       dragGestureConfigured: dragGestureConfiguredRef.current,
@@ -269,7 +280,7 @@ export default () => {
     !isIframe && (
       <>
         <canvas ref={canvasRef} />
-        {tooltipVisible && (
+        {showTooltip && tooltipVisible && (
           <div
             style={syncConfig.tooltipStyle ?? SyncConfig.default.tooltipStyle}>
             {tooltipText}
