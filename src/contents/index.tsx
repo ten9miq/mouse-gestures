@@ -1,6 +1,12 @@
 import cssText from "data-text:./overlay.css"
-import type { PlasmoCSConfig, PlasmoMountShadowHost } from "plasmo"
+import type {
+  PlasmoCSConfig,
+  PlasmoCSUIJSXContainer,
+  PlasmoMountShadowHost,
+  PlasmoRender
+} from "plasmo"
 import { useEffect, useRef, useState } from "react"
+import { createRoot } from "react-dom/client"
 
 import { sendToBackground } from "@plasmohq/messaging"
 import { Storage } from "@plasmohq/storage"
@@ -32,6 +38,23 @@ export const getStyle = () => {
   const style = document.createElement("style")
   style.textContent = cssText
   return style
+}
+
+// Fixed overlays need no scroll or resize tracking from Plasmo's overlay wrapper.
+export const render: PlasmoRender<PlasmoCSUIJSXContainer> = async ({
+  anchor,
+  createRootContainer
+}) => {
+  const root = createRoot(await createRootContainer(anchor))
+  anchor.root = root
+  root.render(
+    <div
+      id="plasmo-overlay-0"
+      className="plasmo-csui-container"
+      style={{ display: "flex", position: "absolute", top: 0, left: 0 }}>
+      <GestureOverlay />
+    </div>
+  )
 }
 
 // The canvas is viewport-fixed. A Plasmo overlay anchor would measure the page
@@ -68,7 +91,7 @@ const getDragGestureConfigured = (localConfig: typeof LocalConfig.default) => ({
   [Group.DragImage]: localConfig.drag_image.length > 0
 })
 
-export default () => {
+const GestureOverlay = () => {
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const [tooltipVisible, setTooltipVisible] = useState(false)
   const [tooltipText, setTooltipText] = useState("")
@@ -290,3 +313,5 @@ export default () => {
     )
   )
 }
+
+export default GestureOverlay
