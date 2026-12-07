@@ -139,7 +139,7 @@ export default () => {
         canvas?.clientHeight || document.documentElement.clientHeight
       ctx = canvas.getContext("2d")
     }
-    return new Event({
+    const event = new Event({
       canvas: ctx,
       upCallback,
       setting: false,
@@ -150,15 +150,16 @@ export default () => {
       config: syncConfigRef.current,
       dragGestureConfigured: dragGestureConfiguredRef.current,
       eventRefReset: () => {
-        eventRef.current = null
+        if (eventRef.current === event) eventRef.current = null
       }
     })
+    return event
   }
 
-  const startDrawing = (e) => {
+  const startDrawing = (e: MouseEvent | DragEvent) => {
+    if (!Event.isGestureStart(e)) return
     const event = newEvent()
-    event.mouseDown(e)
-    eventRef.current = event
+    if (event.mouseDown(e)) eventRef.current = event
   }
 
   const upCallback = (t: Event) => {
@@ -196,10 +197,9 @@ export default () => {
         const downData = data as MouseDownData
         const event = newEvent()
         const ev = new MouseEvent(downData.event.type, downData.event)
-        event.mouseDown(ev)
         event.group = downData.group
         event.dragData = downData.dragData
-        eventRef.current = event
+        if (event.mouseDown(ev)) eventRef.current = event
         break
       }
       case IframeForwardsTop.MouseMove: {
@@ -232,9 +232,10 @@ export default () => {
         notifyIframes(IframeForwardsTop.MouseDown, ev)
         if (eventRef.current) break
         const event = newEvent()
-        event.mouseDown(ev, false)
-        event.isMouseDownInCurrentIframe = false
-        eventRef.current = event
+        if (event.mouseDown(ev, false)) {
+          event.isMouseDownInCurrentIframe = false
+          eventRef.current = event
+        }
         break
       }
       case IframeForwardsTop.MouseMove: {

@@ -56,6 +56,7 @@ export default (props: GestureDrawingProps) => {
   let os: string
   chrome.runtime.getPlatformInfo().then((info) => (os = info.os))
   const startDrawing = (e) => {
+    if (!Event.isGestureStart(e)) return
     const canvas = canvasRef.current
     canvas.width = canvas.clientWidth
     canvas.height = canvas.clientHeight

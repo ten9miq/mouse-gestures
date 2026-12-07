@@ -101,24 +101,20 @@ export class Event {
     this.mouseUp = this.mouseUp.bind(this)
     this.contextmenu = this.contextmenu.bind(this)
     this.renderLoop = this.renderLoop.bind(this)
+  }
 
-    document.addEventListener("contextmenu", this.contextmenu, {
-      capture: true
-    })
+  public static isGestureStart(e: Pick<MouseEvent, "type" | "button">) {
+    return (
+      e.type === "dragstart" ||
+      ((e.type === "mousedown" || e.type === "pointerdown") && e.button === 2)
+    )
   }
 
   public mouseDown(e: MouseEvent | DragEvent, forwards: boolean = true) {
-    if (
-      (e.type === "mousedown" || e.type === "pointerdown") &&
-      !this.isSecondaryButtonEvent(e)
-    ) {
-      return
-    }
+    if (!Event.isGestureStart(e)) return false
     if (this.shouldBypassGestureForContextMenu(e)) {
-      this.dispose()
-      this.eventRefReset?.()
       Trajectory.clear()
-      return
+      return false
     }
     if (this.setting) {
       const rect = (e.target as HTMLElement).getBoundingClientRect()
@@ -136,38 +132,43 @@ export class Event {
     }
 
     if (e.type === "dragstart") {
-      const types = (e as DragEvent).dataTransfer?.types ?? []
-      if (types.includes("Files")) {
-        this.group = Group.DragImage
-      } else if (types.includes("text/uri-list")) {
-        this.group = Group.DragUrl
-      } else {
-        this.group = Group.DragText
+      const dragEvent = e as DragEvent
+      const dataTransfer = dragEvent.dataTransfer
+      if (dataTransfer || this.group === Group.Gesture) {
+        const types = dataTransfer?.types ?? []
+        if (types.includes("Files")) {
+          this.group = Group.DragImage
+        } else if (types.includes("text/uri-list")) {
+          this.group = Group.DragUrl
+        } else {
+          this.group = Group.DragText
+        }
       }
-      if (!this.setting && this.dragGestureConfigured?.[this.group] === false) {
-        this.removeTrackingListeners()
+      // Receiving iframes track relayed drags without the original DataTransfer.
+      const followsParent = this.isIframe && !forwards
+      if (
+        !this.setting &&
+        !followsParent &&
+        this.dragGestureConfigured?.[this.group] === false
+      ) {
         this.setTooltipVisible?.(false)
         this.setTooltipText?.("")
-        Trajectory.clear()
-        this.dispose()
-        this.eventRefReset?.()
-        return
+        return false
       }
-      if (this.group === Group.DragImage) {
+      if (dataTransfer && this.group === Group.DragImage) {
         this.dragData = {
-          content: ((e as DragEvent).target as HTMLImageElement).currentSrc,
-          file: (e as DragEvent).dataTransfer.files[0]
+          content: (dragEvent.target as HTMLImageElement).currentSrc,
+          file: dataTransfer.files[0]
         }
-      } else if (this.group === Group.DragUrl) {
-        const dragEvent = e as DragEvent
-        const url = dragEvent.dataTransfer.getData("text/uri-list")
+      } else if (dataTransfer && this.group === Group.DragUrl) {
+        const url = dataTransfer.getData("text/uri-list")
         const path = dragEvent.composedPath?.() ?? []
         const anchorFromPath = path.find(
           (node): node is HTMLAnchorElement => node instanceof HTMLAnchorElement
         )
-        const anchorFromTarget = (dragEvent.target as HTMLElement | null)?.closest(
-          "a"
-        )
+        const anchorFromTarget = (
+          dragEvent.target as HTMLElement | null
+        )?.closest("a")
         const anchor = anchorFromPath ?? anchorFromTarget
         const titleText = anchor?.textContent?.trim()
         const ariaLabel = anchor?.getAttribute("aria-label")?.trim()
@@ -177,26 +178,30 @@ export class Event {
           content: url,
           title: linkTitle
         }
-      } else {
+      } else if (dataTransfer) {
         this.dragData = {
-          content: (e as DragEvent).dataTransfer?.getData("text/plain")
+          content: dataTransfer.getData("text/plain")
         }
       }
       window.addEventListener("dragover", this.mouseMove, { capture: true })
       window.addEventListener("dragend", this.mouseUp, { capture: true })
     }
 
+    document.addEventListener("contextmenu", this.contextmenu, {
+      capture: true
+    })
     notifyIframes(IframeForwardsTop.MouseDown, e)
     if (this.isIframe) {
       if (forwards) {
         this.forwardsTop(IframeForwardsTop.MouseDown, e)
       }
-      return
+      return true
     }
 
     this.initCanvasDPI()
     this.isDrawing = true
     this.startAnimation()
+    return true
   }
 
   public mouseMove(e: MouseEvent | DragEvent, forwards: boolean = true) {
@@ -241,7 +246,7 @@ export class Event {
     this.blockMenu = blockMenu
     // Cancel the gesture by left-clicking
     if (e.type === "mouseup" && !this.isSecondaryButtonEvent(e)) {
-      this.setTooltipVisible(false)
+      this.setTooltipVisible?.(false)
       Trajectory.clear()
     }
 
