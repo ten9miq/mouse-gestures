@@ -20,7 +20,7 @@ type DragGestureConfigured = Record<
 >
 
 interface Params {
-  canvas: CanvasRenderingContext2D
+  canvas: HTMLCanvasElement | null
   upCallback: (t: Event) => void
   setting: boolean
   os: string
@@ -44,7 +44,7 @@ let allowNextContextMenu: boolean = false
 const RIGHT_CLICK_DOUBLE_MS = 600
 
 export class Event {
-  public canvas: CanvasRenderingContext2D
+  private readonly canvas: HTMLCanvasElement | null
   public readonly upCallback: (t: Event) => void
   public config: SyncConfigInterface
   public dragGestureConfigured?: DragGestureConfigured
@@ -55,9 +55,8 @@ export class Event {
   private readonly os: string // operating system
 
   private dpr: number = window.devicePixelRatio || 1
-  private offscreenCanvas: OffscreenCanvas
-  private offscreenCtx: OffscreenCanvasRenderingContext2D
-  private isDrawing: boolean = false
+  private canvasCtx: CanvasRenderingContext2D | null = null
+  private offscreenCtx: OffscreenCanvasRenderingContext2D | null = null
   private rafId: number | null = null
   private lastMatchTime: number = 0
 
@@ -100,7 +99,6 @@ export class Event {
     this.mouseMove = this.mouseMove.bind(this)
     this.mouseUp = this.mouseUp.bind(this)
     this.contextmenu = this.contextmenu.bind(this)
-    this.renderLoop = this.renderLoop.bind(this)
   }
 
   public static isGestureStart(e: Pick<MouseEvent, "type" | "button">) {
@@ -191,16 +189,9 @@ export class Event {
       capture: true
     })
     notifyIframes(IframeForwardsTop.MouseDown, e)
-    if (this.isIframe) {
-      if (forwards) {
-        this.forwardsTop(IframeForwardsTop.MouseDown, e)
-      }
-      return true
+    if (this.isIframe && forwards) {
+      this.forwardsTop(IframeForwardsTop.MouseDown, e)
     }
-
-    this.initCanvasDPI()
-    this.isDrawing = true
-    this.startAnimation()
     return true
   }
 
@@ -211,6 +202,8 @@ export class Event {
       return
     }
 
+    const points = Trajectory.trajectory
+    const previousPoint = points[points.length - 1]
     Trajectory.addPoint({ x: e.clientX, y: e.clientY })
 
     if (this.isIframe) {
@@ -220,10 +213,24 @@ export class Event {
       return
     }
 
-    if (Trajectory.trajectory.length <= 10) {
+    if (points.length <= 10) {
       notifyIframes(IframeForwardsTop.MouseMove, e)
     }
 
+    // Native dragover events can repeat the same position while the pointer is idle.
+    const pointChanged =
+      previousPoint?.x !== e.clientX || previousPoint?.y !== e.clientY
+    if (
+      (this.setting || this.config.showTrajectory) &&
+      points.length >= 3 &&
+      (points.length === 3 || pointChanged) &&
+      this.rafId === null
+    ) {
+      this.rafId = requestAnimationFrame(() => {
+        this.rafId = null
+        this.draw()
+      })
+    }
     this.matchRealtime()
   }
 
@@ -251,6 +258,7 @@ export class Event {
     }
 
     this.removeTrackingListeners()
+    this.stopDrawing()
 
     if (!this.isIframe) {
       this.upCallback(this)
@@ -270,10 +278,6 @@ export class Event {
       return
     }
 
-    this.isDrawing = false
-    this.stopAnimation()
-    this.offscreenCtx = null
-    this.offscreenCanvas = null
     notifyIframes(IframeForwardsTop.MouseUp, e)
   }
 
@@ -348,8 +352,7 @@ export class Event {
 
   private dispose() {
     this.removeTrackingListeners()
-    this.isDrawing = false
-    this.stopAnimation()
+    this.stopDrawing()
     document.removeEventListener("contextmenu", this.contextmenu, {
       capture: true
     })
@@ -387,44 +390,31 @@ export class Event {
   }
 
   private initCanvasDPI() {
-    const { width, height } = this.canvas.canvas
-    this.canvas.canvas.style.width = `${width}px`
-    this.canvas.canvas.style.height = `${height}px`
-    this.canvas.canvas.width = width * this.dpr
-    this.canvas.canvas.height = height * this.dpr
+    const canvas = this.canvas
+    if (!canvas) return
+    const canvasCtx = canvas.getContext("2d")
+    if (!canvasCtx) return
+    const width = canvas.clientWidth || document.documentElement.clientWidth
+    const height = canvas.clientHeight || document.documentElement.clientHeight
+    canvas.width = width * this.dpr
+    canvas.height = height * this.dpr
 
-    this.offscreenCanvas = new OffscreenCanvas(width, height)
-    this.offscreenCtx = this.offscreenCanvas.getContext("2d")
-
-    this.offscreenCanvas.width = width * this.dpr
-    this.offscreenCanvas.height = height * this.dpr
-
-    this.canvas.scale(this.dpr, this.dpr)
-    this.offscreenCtx.scale(this.dpr, this.dpr)
-  }
-
-  private startAnimation() {
-    if (!this.rafId) {
-      this.rafId = requestAnimationFrame(this.renderLoop)
-    }
-  }
-
-  private renderLoop() {
-    if (!this.isDrawing) {
-      this.stopAnimation()
-      return
-    }
-    this.draw()
-    this.rafId = requestAnimationFrame(this.renderLoop)
+    this.canvasCtx = canvasCtx
+    this.offscreenCtx = new OffscreenCanvas(
+      canvas.width,
+      canvas.height
+    ).getContext("2d")
+    this.canvasCtx.scale(this.dpr, this.dpr)
+    this.offscreenCtx?.scale(this.dpr, this.dpr)
   }
 
   private draw() {
-    if (!this.config) return
-    if (!this.setting && !this.config.showTrajectory) return
     const points = Trajectory.trajectory
     if (points.length < 3) return
+    if (!this.canvasCtx) this.initCanvasDPI()
     const ctx = this.offscreenCtx
-    const mainCtx = this.canvas
+    const mainCtx = this.canvasCtx
+    if (!ctx || !mainCtx) return
     const { width, height } = ctx.canvas
 
     ctx.clearRect(0, 0, width / this.dpr, height / this.dpr)
@@ -450,19 +440,19 @@ export class Event {
     ctx.stroke()
 
     mainCtx.clearRect(0, 0, width / this.dpr, height / this.dpr)
-    mainCtx.drawImage(
-      this.offscreenCanvas,
-      0,
-      0,
-      width / this.dpr,
-      height / this.dpr
-    )
+    mainCtx.drawImage(ctx.canvas, 0, 0, width / this.dpr, height / this.dpr)
   }
 
-  private stopAnimation() {
-    if (this.rafId) {
+  private stopDrawing() {
+    if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId)
       this.rafId = null
+    }
+    if (this.canvasCtx) {
+      const { width, height } = this.canvasCtx.canvas
+      this.canvasCtx.clearRect(0, 0, width / this.dpr, height / this.dpr)
+      this.canvasCtx = null
+      this.offscreenCtx = null
     }
   }
 

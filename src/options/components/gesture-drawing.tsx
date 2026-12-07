@@ -27,7 +27,7 @@ export interface GestureDrawingProps {
 }
 
 export default (props: GestureDrawingProps) => {
-  const canvasRef = useRef(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
   const [svg, setSvg] = useState(null)
   const [syncConfig] = useStorage(SyncConfig.key, SyncConfig.default)
   const [localConfig, setLocalConfig] = useStorage(
@@ -57,12 +57,8 @@ export default (props: GestureDrawingProps) => {
   chrome.runtime.getPlatformInfo().then((info) => (os = info.os))
   const startDrawing = (e) => {
     if (!Event.isGestureStart(e)) return
-    const canvas = canvasRef.current
-    canvas.width = canvas.clientWidth
-    canvas.height = canvas.clientHeight
-    const ctx = canvas.getContext("2d")
     const event = new Event({
-      canvas: ctx,
+      canvas: canvasRef.current,
       upCallback: upCallback,
       setting: true,
       os: os,
@@ -71,8 +67,7 @@ export default (props: GestureDrawingProps) => {
     event.mouseDown(e)
   }
 
-  const upCallback = (t: Event) => {
-    t.canvas.clearRect(0, 0, t.canvas.canvas.width, t.canvas.canvas.height)
+  const upCallback = () => {
     const trajectory = Trajectory.simplifyTrajectory(Trajectory.trajectory)
     if (trajectory.length < 2) return
     setMatchKey(
@@ -93,8 +88,8 @@ export default (props: GestureDrawingProps) => {
     setSvg(
       <Svg
         points={trajectory}
-        width={t.canvas.canvas.clientWidth}
-        height={t.canvas.canvas.clientHeight}
+        width={canvasRef.current?.clientWidth}
+        height={canvasRef.current?.clientHeight}
       />
     )
   }

@@ -69,7 +69,7 @@ const getDragGestureConfigured = (localConfig: typeof LocalConfig.default) => ({
 })
 
 export default () => {
-  const canvasRef = useRef(null)
+  const canvasRef = useRef<HTMLCanvasElement>(null)
   const [tooltipVisible, setTooltipVisible] = useState(false)
   const [tooltipText, setTooltipText] = useState("")
   const [syncConfig] = useStorage(SyncConfig.key, SyncConfig.default)
@@ -131,16 +131,8 @@ export default () => {
   }, [])
 
   const newEvent = (): Event => {
-    let ctx = null
-    if (!isIframe) {
-      const canvas = canvasRef.current
-      canvas.width = canvas?.clientWidth || document.documentElement.clientWidth
-      canvas.height =
-        canvas?.clientHeight || document.documentElement.clientHeight
-      ctx = canvas.getContext("2d")
-    }
     const event = new Event({
-      canvas: ctx,
+      canvas: canvasRef.current,
       upCallback,
       setting: false,
       os,
@@ -163,7 +155,6 @@ export default () => {
   }
 
   const upCallback = (t: Event) => {
-    t.canvas.clearRect(0, 0, t.canvas.canvas.width, t.canvas.canvas.height)
     const trajectory = Trajectory.simplifyTrajectory(Trajectory.trajectory)
     if (trajectory.length < 2) return
 
