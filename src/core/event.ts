@@ -4,7 +4,7 @@ import { sendToBackground } from "@plasmohq/messaging"
 
 import { SyncConfig } from "~config/config"
 import type { SyncConfigInterface } from "~config/config-interface"
-import { Trajectory } from "~core/trajectory"
+import { Trajectory, type Point } from "~core/trajectory"
 import { Group } from "~enum/command"
 import {
   IframeForwardsTop,
@@ -18,6 +18,17 @@ type DragGestureConfigured = Record<
   Group.DragText | Group.DragUrl | Group.DragImage,
   boolean
 >
+
+interface Trail {
+  points: Point[]
+  nextSegment: number
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+type CanvasRegion = [x: number, y: number, width: number, height: number]
 
 interface Params {
   canvas: HTMLCanvasElement | null
@@ -58,6 +69,8 @@ export class Event {
   private dpr: number = window.devicePixelRatio || 1
   private canvasCtx: CanvasRenderingContext2D | null = null
   private offscreenCtx: OffscreenCanvasRenderingContext2D | null = null
+  private trail: Trail | null = null
+  private drawnRegion: CanvasRegion | null = null
   private rafId: number | null = null
   private lastMatchTime: number = 0
   private realtimeMatchPending = false
@@ -411,7 +424,6 @@ export class Event {
       canvas.width,
       canvas.height
     ).getContext("2d")
-    this.canvasCtx.scale(this.dpr, this.dpr)
     this.offscreenCtx?.scale(this.dpr, this.dpr)
   }
 
@@ -422,32 +434,78 @@ export class Event {
     const ctx = this.offscreenCtx
     const mainCtx = this.canvasCtx
     if (!ctx || !mainCtx) return
-    const { width, height } = ctx.canvas
 
-    ctx.clearRect(0, 0, width / this.dpr, height / this.dpr)
+    if (
+      !this.trail ||
+      this.trail.points !== points ||
+      this.trail.nextSegment >= points.length
+    ) {
+      const startX = points[0].x - this.left
+      const startY = points[0].y - this.top
+      ctx.beginPath()
+      ctx.moveTo(startX, startY)
+      this.trail = {
+        points,
+        nextSegment: 1,
+        left: startX,
+        top: startY,
+        right: startX,
+        bottom: startY
+      }
+    }
 
-    ctx.beginPath()
-    ctx.moveTo(points[0].x - this.left, points[0].y - this.top)
-
-    for (let i = 1; i < points.length - 1; i++) {
+    const trail = this.trail
+    // A segment is complete once its following point defines the midpoint.
+    for (let i = trail.nextSegment; i < points.length - 1; i++) {
+      const x = points[i].x - this.left
+      const y = points[i].y - this.top
       const xc = (points[i].x + points[i + 1].x) / 2 - this.left
       const yc = (points[i].y + points[i + 1].y) / 2 - this.top
-      ctx.quadraticCurveTo(
-        points[i].x - this.left,
-        points[i].y - this.top,
-        xc,
-        yc
+      ctx.quadraticCurveTo(x, y, xc, yc)
+      trail.left = Math.min(trail.left, x, xc)
+      trail.top = Math.min(trail.top, y, yc)
+      trail.right = Math.max(trail.right, x, xc)
+      trail.bottom = Math.max(trail.bottom, y, yc)
+    }
+    trail.nextSegment = points.length - 1
+
+    if (this.drawnRegion) {
+      const [x, y, width, height] = this.drawnRegion
+      ctx.clearRect(
+        x / this.dpr,
+        y / this.dpr,
+        width / this.dpr,
+        height / this.dpr
       )
+      mainCtx.clearRect(...this.drawnRegion)
+      this.drawnRegion = null
     }
 
     ctx.strokeStyle = this.config.strokeStyle
     ctx.lineWidth = this.config.lineWidth
     ctx.lineCap = "round"
     ctx.lineJoin = "round"
-    ctx.stroke()
 
-    mainCtx.clearRect(0, 0, width / this.dpr, height / this.dpr)
-    mainCtx.drawImage(ctx.canvas, 0, 0, width / this.dpr, height / this.dpr)
+    // The control points bound each quadratic. Allow for the round stroke and
+    // antialiasing, then clip the copy to actual bitmap pixels.
+    const padding = (ctx.lineWidth * this.dpr) / 2 + 2
+    const left = Math.max(0, Math.floor(trail.left * this.dpr - padding))
+    const top = Math.max(0, Math.floor(trail.top * this.dpr - padding))
+    const right = Math.min(
+      ctx.canvas.width,
+      Math.ceil(trail.right * this.dpr + padding)
+    )
+    const bottom = Math.min(
+      ctx.canvas.height,
+      Math.ceil(trail.bottom * this.dpr + padding)
+    )
+    if (right <= left || bottom <= top) return
+
+    // Stroke once over the cleared buffer so translucent strokes and joins
+    // behave the same where the path crosses itself.
+    ctx.stroke()
+    this.drawnRegion = [left, top, right - left, bottom - top]
+    mainCtx.drawImage(ctx.canvas, ...this.drawnRegion, ...this.drawnRegion)
   }
 
   private stopDrawing() {
@@ -455,12 +513,13 @@ export class Event {
       cancelAnimationFrame(this.rafId)
       this.rafId = null
     }
-    if (this.canvasCtx) {
-      const { width, height } = this.canvasCtx.canvas
-      this.canvasCtx.clearRect(0, 0, width / this.dpr, height / this.dpr)
-      this.canvasCtx = null
-      this.offscreenCtx = null
+    if (this.canvasCtx && this.drawnRegion) {
+      this.canvasCtx.clearRect(...this.drawnRegion)
     }
+    this.trail = null
+    this.drawnRegion = null
+    this.canvasCtx = null
+    this.offscreenCtx = null
   }
 
   private matchRealtime(pointChanged: boolean) {
