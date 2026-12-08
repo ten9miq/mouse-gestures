@@ -35,17 +35,14 @@ export const matchGesture = (
     turnCountPenalty: 0.2
   }
   const angleThreshold = (options.angleThreshold * Math.PI) / 180
+  const match = Trajectory.createMatcher(trajectory, {
+    ...defaultOption,
+    ...options,
+    angleThreshold
+  })
 
   for (const gesture of gestures) {
-    const result = Trajectory.matchTrajectories(
-      trajectory,
-      gesture.trajectory,
-      {
-        ...defaultOption,
-        ...options,
-        angleThreshold
-      }
-    )
+    const result = match(gesture.trajectory)
     if (result.isMatched && result.similarity > similarity) {
       similarity = result.similarity
       uniqueKey = gesture.uniqueKey

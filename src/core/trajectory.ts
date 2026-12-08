@@ -15,6 +15,14 @@ interface MatchResult {
   similarity: number
 }
 
+interface TrajectoryFeatures {
+  directionSequence: number[]
+  relativeAngles: number[]
+  normalizedPoints: Point[]
+  keyPoints: Point[]
+  turnCount: number
+}
+
 interface TrajectoryMatchOptions {
   angleThreshold?: number // Angular tolerance threshold
   lengthTolerance?: number // length tolerance ratio
@@ -223,13 +231,7 @@ export class Trajectory {
       minAngleChange?: number
       minSegmentLengthRatio?: number
     }
-  ): {
-    directionSequence: number[]
-    relativeAngles: number[]
-    normalizedPoints: Point[]
-    keyPoints: Point[]
-    turnCount: number
-  } {
+  ): TrajectoryFeatures {
     let turnCount = 0
     if (!points || points.length < 2) {
       return {
@@ -316,37 +318,59 @@ export class Trajectory {
     t2: Point[],
     options: TrajectoryMatchOptions = {}
   ): MatchResult {
-    options = {
+    return this.createMatcher(t1, options)(t2)
+  }
+
+  public static createMatcher(
+    t1: Point[],
+    options: TrajectoryMatchOptions = {}
+  ) {
+    const matchOptions = {
       angleThreshold: Math.PI / 4,
       lengthTolerance: 0.3,
       minSimilarity: 0.75,
       turnCountPenalty: 0.1,
       ...options
     }
+    let inputVector: Vector | undefined
+    let inputFeatures: TrajectoryFeatures | undefined
 
-    // Handling of null cases
-    if (!t1 || !t2 || t1.length < 2 || t2.length < 2) {
-      return { isMatched: false, similarity: 0 }
-    }
-
-    // Direct treatment of the case of two-point straight lines
-    if (t1.length === 2 && t2.length === 2) {
-      const vec1 = this.getVector(t1[0], t1[1])
-      const vec2 = this.getVector(t2[0], t2[1])
-      const angleDiff = Math.abs(
-        this.getAngleDifference(vec1.angle, vec2.angle)
-      )
-      const similarity = Math.exp(-angleDiff / options.angleThreshold)
-      return {
-        isMatched: similarity >= options.minSimilarity,
-        similarity
+    return (t2: Point[]): MatchResult => {
+      if (!t1 || !t2 || t1.length < 2 || t2.length < 2) {
+        return { isMatched: false, similarity: 0 }
       }
+
+      // Two-point paths only need their directions.
+      if (t1.length === 2 && t2.length === 2) {
+        inputVector ??= this.getVector(t1[0], t1[1])
+        const vec2 = this.getVector(t2[0], t2[1])
+        const angleDiff = Math.abs(
+          this.getAngleDifference(inputVector.angle, vec2.angle)
+        )
+        const similarity = Math.exp(-angleDiff / matchOptions.angleThreshold)
+        return {
+          isMatched: similarity >= matchOptions.minSimilarity,
+          similarity
+        }
+      }
+
+      inputFeatures ??= this.getTrajectoryFeatures(
+        t1,
+        matchOptions.keyPointOptions
+      )
+      const candidateFeatures = this.getTrajectoryFeatures(
+        t2,
+        matchOptions.keyPointOptions
+      )
+      return this.matchFeatures(inputFeatures, candidateFeatures, matchOptions)
     }
+  }
 
-    // Extraction Characteristics
-    const f1 = this.getTrajectoryFeatures(t1, options.keyPointOptions)
-    const f2 = this.getTrajectoryFeatures(t2, options.keyPointOptions)
-
+  private static matchFeatures(
+    f1: TrajectoryFeatures,
+    f2: TrajectoryFeatures,
+    options: TrajectoryMatchOptions
+  ): MatchResult {
     // Calculate the difference in the number of turns
     const turnCountDiff = Math.abs(f1.turnCount - f2.turnCount)
     const turnPenalty = Math.exp(-turnCountDiff * options.turnCountPenalty)
