@@ -10,6 +10,10 @@ A lightweight yet powerful browser extension that enhances your browsing efficie
 
 [Chrome Web Store](https://chromewebstore.google.com/detail/hiijklikoclhijlkkljppnnbpfdcgdpa?utm_source=item-share-cb)
 
+## Chrome verification
+
+Use the [Chrome verification guide](docs/CHROME_DEVTOOLS_MCP.md) to load the Plasmo build in a dedicated Chrome profile and test gestures on a local page.
+
 ---
 
 ## ✨ Core Features

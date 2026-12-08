@@ -1,0 +1,14 @@
+[mcp_servers.chrome-devtools]
+command = "powershell"
+env_vars = ["USERPROFILE"]
+args = [
+  "-NoProfile",
+  "-NonInteractive",
+  "-Command",
+  """
+  $repo = Join-Path $env:USERPROFILE 'git/ten9miq-mouse-gestures'
+  if (!(Test-Path -LiteralPath (Join-Path $repo 'src/contents/index.tsx'))) { throw 'Set the Mouse Gestures repository path in .codex/config.toml.' }
+  & npx.cmd -y chrome-devtools-mcp@latest --no-usage-statistics --categoryExtensions=true ('--workspace=' + $repo) --browser-url=http://127.0.0.1:9223
+  exit $LASTEXITCODE
+  """
+]
