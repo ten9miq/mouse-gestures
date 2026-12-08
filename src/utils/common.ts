@@ -140,27 +140,34 @@ export const notifyIframes = (
   })
 }
 
-export const findFrameElementByWindow = (
+const frameElementsByWindow = new WeakMap<Window, WeakRef<HTMLIFrameElement>>()
+
+const hasFrameWindow = (frame: HTMLIFrameElement, targetWindow: Window) => {
+  try {
+    return frame.contentWindow === targetWindow
+  } catch {
+    return false
+  }
+}
+
+const scanFrameElementByWindow = (
   root: Document | ShadowRoot,
   targetWindow: Window
-): HTMLElement | null => {
+): HTMLIFrameElement | null => {
   const doc = root instanceof Document ? root : root.ownerDocument
   const walker = doc.createTreeWalker(root, NodeFilter.SHOW_ELEMENT)
   let current = walker.currentNode as Element | null
 
   while (current) {
-    if (current instanceof HTMLIFrameElement) {
-      try {
-        if (current.contentWindow === targetWindow) {
-          return current
-        }
-      } catch {
-        // Continue scanning if this frame is inaccessible.
-      }
+    if (
+      current instanceof HTMLIFrameElement &&
+      hasFrameWindow(current, targetWindow)
+    ) {
+      return current
     }
 
     if (current instanceof HTMLElement && current.shadowRoot) {
-      const found = findFrameElementByWindow(current.shadowRoot, targetWindow)
+      const found = scanFrameElementByWindow(current.shadowRoot, targetWindow)
       if (found) return found
     }
 
@@ -168,4 +175,26 @@ export const findFrameElementByWindow = (
   }
 
   return null
+}
+
+export const findFrameElementByWindow = (
+  doc: Document,
+  targetWindow: Window
+): HTMLIFrameElement | null => {
+  const cachedFrame = frameElementsByWindow.get(targetWindow)?.deref()
+  if (
+    cachedFrame?.isConnected &&
+    cachedFrame.ownerDocument === doc &&
+    hasFrameWindow(cachedFrame, targetWindow)
+  ) {
+    return cachedFrame
+  }
+
+  const frame = scanFrameElementByWindow(doc, targetWindow)
+  if (frame) {
+    frameElementsByWindow.set(targetWindow, new WeakRef(frame))
+  } else {
+    frameElementsByWindow.delete(targetWindow)
+  }
+  return frame
 }
