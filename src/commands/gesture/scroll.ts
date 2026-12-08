@@ -59,6 +59,7 @@ export class Scroll implements CommandInterface {
   }
 
   window: boolean = true
+  readonly useGestureFrame = true
 
   execute() {
     let top = 0

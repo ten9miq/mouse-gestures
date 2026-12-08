@@ -1,5 +1,6 @@
+import type { CommandInterface } from "~commands/command-interface"
 import type { DragData } from "~core/event"
-import { Group } from "~enum/command"
+import type { Group } from "~enum/command"
 
 export enum IframeForwardsTop {
   MouseDown = "mouseDown",
@@ -13,6 +14,7 @@ export type MouseDownData = {
   event: MouseEvent | DragEvent
   group: Group
   dragData: DragData
+  iframeGestureId?: string
   relayUp?: boolean
 }
 
@@ -35,4 +37,12 @@ export type TopData = {
   type: string
   event: MouseEvent | DragEvent
   relayUp?: boolean
+}
+
+export const ExecuteFrameScroll = "executeFrameScroll"
+
+export type ExecuteFrameScrollData = {
+  type: typeof ExecuteFrameScroll
+  gestureId: string
+  command: Pick<CommandInterface, "uniqueKey" | "config">
 }

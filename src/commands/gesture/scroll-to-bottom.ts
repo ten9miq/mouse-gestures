@@ -29,6 +29,7 @@ export class ScrollToBottom implements CommandInterface {
   }
 
   window: boolean = true
+  readonly useGestureFrame = true
 
   execute(): void {
     window.scrollTo({

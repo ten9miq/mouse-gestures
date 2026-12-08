@@ -6,6 +6,7 @@ export interface CommandInterface {
   readonly description: string
   config: { [key: string]: Config }
   window?: boolean
+  useGestureFrame?: boolean
   data?: any
   permissions?: string[]
   execute: () => void

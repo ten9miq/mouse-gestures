@@ -70,6 +70,8 @@ export class Event {
 
   public group: Group = Group.Gesture
   public dragData: DragData
+  // Null identifies an iframe gesture without a local input ID.
+  public iframeGestureId?: string | null
 
   public isMouseDownInCurrentIframe: boolean = false
 
@@ -510,7 +512,8 @@ export class Event {
           event,
           relayUp: true,
           group: this.group,
-          dragData: this.dragData
+          dragData: this.dragData,
+          iframeGestureId: this.iframeGestureId
         } as MouseDownData, "*")
         break
       case IframeForwardsTop.MouseMove:

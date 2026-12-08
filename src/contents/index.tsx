@@ -18,7 +18,9 @@ import { Event } from "~core/event"
 import { Trajectory } from "~core/trajectory"
 import { Group } from "~enum/command"
 import {
+  ExecuteFrameScroll,
   IframeForwardsTop,
+  type ExecuteFrameScrollData,
   type MouseDownData,
   type MouseMoveData,
   type MouseUpData,
@@ -101,6 +103,7 @@ const GestureOverlay = () => {
   const syncConfigRef = useRef(syncConfig)
   const dragGestureConfiguredRef = useRef(getDragGestureConfigured(localConfig))
   const eventRef = useRef<Event>(null)
+  const iframeGestureIdRef = useRef<string>(null)
 
   useEffect(() => {
     syncConfigRef.current = syncConfig
@@ -146,6 +149,7 @@ const GestureOverlay = () => {
       window.addEventListener("message", iframeMessage)
     } else {
       window.addEventListener("message", topMessage)
+      chrome.runtime.onMessage.addListener(executeFrameScroll)
     }
 
     return () => {
@@ -157,6 +161,7 @@ const GestureOverlay = () => {
         window.removeEventListener("mousedown", startDrawing, { capture: true })
       }
       window.removeEventListener("dragstart", startDrawing, { capture: true })
+      if (isIframe) chrome.runtime.onMessage.removeListener(executeFrameScroll)
       listenersRegistered.current = false
     }
   }, [])
@@ -185,7 +190,15 @@ const GestureOverlay = () => {
   const startDrawing = (e: MouseEvent | DragEvent) => {
     if (!Event.isGestureStart(e)) return
     const event = newEvent()
-    if (event.mouseDown(e)) eventRef.current = event
+    if (isIframe && e.isTrusted && e.type !== "dragstart") {
+      event.iframeGestureId = crypto
+        .getRandomValues(new Uint32Array(4))
+        .join("-")
+    }
+    if (event.mouseDown(e)) {
+      eventRef.current = event
+      iframeGestureIdRef.current = event.iframeGestureId ?? null
+    }
   }
 
   const upCallback = (t: Event) => {
@@ -197,10 +210,12 @@ const GestureOverlay = () => {
       body: {
         trajectory: trajectory,
         group: t.group,
-        dragData: t.dragData
+        dragData: t.dragData,
+        iframeGestureId: t.iframeGestureId
       }
     })
       .then((res) => {
+        if (!res?.command) return
         const command = new Command(t.group).getCommands()[
           res.command.uniqueKey
         ]
@@ -214,6 +229,27 @@ const GestureOverlay = () => {
       })
   }
 
+  const executeFrameScroll = (
+    message: ExecuteFrameScrollData,
+    sender: chrome.runtime.MessageSender
+  ) => {
+    if (
+      sender.id !== chrome.runtime.id ||
+      message?.type !== ExecuteFrameScroll ||
+      !iframeGestureIdRef.current ||
+      iframeGestureIdRef.current !== message.gestureId
+    ) {
+      return
+    }
+    const command = new Command(Group.Gesture).getCommands()[
+      message.command?.uniqueKey
+    ]
+    if (!command?.useGestureFrame) return
+    iframeGestureIdRef.current = null
+    command.config = message.command.config
+    command.execute()
+  }
+
   const iframeMessage: (this: Window, ev: MessageEvent<any>) => any = (e) => {
     if (e.data.id !== chrome.runtime.id) return
     const data = normalizeUpMessage(e, e.data as TopData)
@@ -224,6 +260,7 @@ const GestureOverlay = () => {
         const ev = new MouseEvent(downData.event.type, downData.event)
         event.group = downData.group
         event.dragData = downData.dragData
+        event.iframeGestureId = downData.iframeGestureId ?? null
         if (event.mouseDown(ev)) eventRef.current = event
         break
       }
