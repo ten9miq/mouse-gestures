@@ -317,7 +317,8 @@ const GestureOverlay = () => {
   }
 
   const normalizeUpMessage = (e: MessageEvent<any>, data: TopData): TopData => {
-    if (!data.relayUp) return data
+    // Only move events contribute coordinates to the trajectory.
+    if (!data.relayUp || data.type !== IframeForwardsTop.MouseMove) return data
 
     const sourceWindow = e.source as Window | null
     if (!sourceWindow) return data
